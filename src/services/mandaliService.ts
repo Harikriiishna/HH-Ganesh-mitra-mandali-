@@ -33,6 +33,9 @@ import type {
   UserRole,
   IssueStatus,
   MemberStatus,
+  CulturalProgram,
+  CompetitionRegistration,
+  ReminderItem,
 } from '../types.ts';
 
 /**
@@ -237,11 +240,11 @@ export async function approveJoinRequest(
   const userRef = doc(db, 'users', request.userId);
   await setDoc(userRef, { role: 'member', isApproved: true }, { merge: true });
 
-  // 4. Notify member
+  // 4. Notify member and broadcast to all members
   await createNotification({
-    userId: request.userId,
-    title: 'Membership Approved!',
-    message: `Congratulations ${request.fullName}, your membership in Ganesh Mitra Mandali has been approved!`,
+    userId: 'all',
+    title: `🎉 New Mandali Member: ${request.fullName}`,
+    message: `Welcome ${request.fullName} (${request.villageAddress || 'H. Hosahalli'}) as an approved member of Ganesh Mitra Mandali!`,
     type: 'membership',
     link: 'members',
   });
@@ -1012,8 +1015,27 @@ export async function createNotification(
 }
 
 export async function markNotificationAsRead(notificationId: string) {
-  const docRef = doc(db, 'notifications', notificationId);
-  await updateDoc(docRef, { isRead: true });
+  try {
+    const docRef = doc(db, 'notifications', notificationId);
+    await updateDoc(docRef, { isRead: true });
+  } catch {
+    // Ignore if local notification
+  }
+}
+
+export async function deleteNotification(notificationId: string) {
+  try {
+    const docRef = doc(db, 'notifications', notificationId);
+    await deleteDoc(docRef);
+  } catch {
+    // Ignore if already deleted or local notification
+  }
+}
+
+export async function clearAllNotifications(notificationIds: string[]) {
+  await Promise.allSettled(
+    notificationIds.map((id) => deleteDoc(doc(db, 'notifications', id)))
+  );
 }
 
 /* -------------------------------------------------------------
@@ -1060,3 +1082,255 @@ export async function logAdminAction(
     // Admin audit write skipped if offline or permissions restricted
   }
 }
+
+/* -------------------------------------------------------------
+ * Cultural Programs & Stage Schedule (Added by Members & Admins)
+ * ----------------------------------------------------------- */
+export function subscribeCulturalPrograms(callback: (programs: CulturalProgram[]) => void) {
+  const q = query(collection(db, 'cultural_programs'), orderBy('createdAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: CulturalProgram[] = [];
+      snapshot.forEach((d) => {
+        list.push({ id: d.id, ...d.data() } as CulturalProgram);
+      });
+      callback(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'cultural_programs');
+      callback([]);
+    }
+  );
+}
+
+export async function createCulturalProgram(
+  data: Omit<CulturalProgram, 'id' | 'createdAt'>,
+  userId: string,
+  userName: string
+) {
+  const colRef = collection(db, 'cultural_programs');
+  const payload = {
+    ...data,
+    createdAt: new Date().toISOString(),
+  };
+  const docRef = await addDoc(colRef, sanitizeForFirestore(payload));
+
+  try {
+    await logAdminAction(
+      userId,
+      userName,
+      'CREATE_CULTURAL_PROGRAM',
+      'CulturalProgram',
+      docRef.id,
+      `Added cultural program: "${data.title}" (${data.scheduleDay} · ${data.scheduleTime})`
+    );
+  } catch {
+    // Non-blocking audit log
+  }
+
+  try {
+    // Broadcast notification for new cultural activity
+    await createNotification({
+      userId: 'all',
+      title: `🎭 Cultural Program Added: ${data.title}`,
+      message: `${data.scheduleDay} at ${data.scheduleTime} · ${data.venue} (Coordinator: ${data.coordinatorName})`,
+      type: 'cultural',
+      link: 'cultural',
+    });
+  } catch {
+    // Non-blocking notification broadcast
+  }
+
+  return docRef.id;
+}
+
+export async function updateCulturalProgram(
+  programId: string,
+  updates: Partial<Omit<CulturalProgram, 'id' | 'createdAt'>>,
+  userId: string,
+  userName: string
+) {
+  try {
+    const docRef = doc(db, 'cultural_programs', programId);
+    await updateDoc(docRef, sanitizeForFirestore(updates));
+
+    await logAdminAction(
+      userId,
+      userName,
+      'UPDATE_CULTURAL_PROGRAM',
+      'CulturalProgram',
+      programId,
+      `Updated cultural program: "${updates.title || programId}"`
+    );
+  } catch {
+    // Handled optimistically if local program
+  }
+}
+
+export async function deleteCulturalProgram(
+  programId: string,
+  userId: string,
+  userName: string
+) {
+  try {
+    await deleteDoc(doc(db, 'cultural_programs', programId));
+    await logAdminAction(
+      userId,
+      userName,
+      'DELETE_CULTURAL_PROGRAM',
+      'CulturalProgram',
+      programId,
+      'Removed cultural program from schedule'
+    );
+  } catch {
+    // Handled optimistically if local program
+  }
+}
+
+/* -------------------------------------------------------------
+ * Cultural Program Participant & Performer Registrations
+ * ----------------------------------------------------------- */
+export function subscribeCompetitionRegistrations(
+  callback: (registrations: CompetitionRegistration[]) => void
+) {
+  const q = query(collection(db, 'competition_registrations'), orderBy('createdAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: CompetitionRegistration[] = [];
+      snapshot.forEach((d) => {
+        list.push({ id: d.id, ...d.data() } as CompetitionRegistration);
+      });
+      callback(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'competition_registrations');
+      callback([]);
+    }
+  );
+}
+
+export async function registerForCompetition(
+  data: Omit<CompetitionRegistration, 'id' | 'createdAt'>
+) {
+  const colRef = collection(db, 'competition_registrations');
+  const payload = {
+    ...data,
+    createdAt: new Date().toISOString(),
+  };
+  const docRef = await addDoc(colRef, sanitizeForFirestore(payload));
+  return docRef.id;
+}
+
+export async function updateCompetitionWinner(
+  regId: string,
+  winnerRank: '1st Place' | '2nd Place' | '3rd Place' | null,
+  adminId: string,
+  adminName: string
+) {
+  try {
+    const docRef = doc(db, 'competition_registrations', regId);
+    await updateDoc(docRef, { winnerRank: winnerRank || null });
+    await logAdminAction(
+      adminId,
+      adminName,
+      'UPDATE_COMPETITION_WINNER',
+      'CompetitionRegistration',
+      regId,
+      `Marked competition participant rank: ${winnerRank || 'Cleared'}`
+    );
+  } catch {
+    // Ignore if local registration
+  }
+}
+
+export async function deleteCompetitionRegistration(regId: string) {
+  try {
+    await deleteDoc(doc(db, 'competition_registrations', regId));
+  } catch {
+    // Ignore if local registration
+  }
+}
+
+/* -------------------------------------------------------------
+ * Custom Scheduled Reminders & Notifications
+ * ----------------------------------------------------------- */
+export function subscribeReminders(callback: (reminders: ReminderItem[]) => void) {
+  const q = query(collection(db, 'reminders'), orderBy('remindAt', 'asc'));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: ReminderItem[] = [];
+      snapshot.forEach((d) => {
+        list.push({ id: d.id, ...d.data() } as ReminderItem);
+      });
+      callback(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'reminders');
+      callback([]);
+    }
+  );
+}
+
+export async function createReminder(
+  data: Omit<ReminderItem, 'id' | 'createdAt' | 'isTriggered'>,
+  userId: string,
+  userName: string
+) {
+  const colRef = collection(db, 'reminders');
+  const payload = {
+    ...data,
+    isTriggered: false,
+    createdAt: new Date().toISOString(),
+  };
+  const docRef = await addDoc(colRef, sanitizeForFirestore(payload));
+
+  const formattedTime = new Date(data.remindAt).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  try {
+    await createNotification({
+      userId: 'all',
+      title: `⏰ Reminder Set: ${data.title}`,
+      message: `${data.message} · Scheduled for ${formattedTime} (by ${userName})`,
+      type: 'reminder',
+      link: data.category === 'Cultural' ? 'cultural' : 'notifications',
+      deadline: data.remindAt,
+    });
+  } catch {
+    // Non-blocking notification broadcast
+  }
+
+  return docRef.id;
+}
+
+export async function markReminderTriggered(reminderId: string) {
+  try {
+    const docRef = doc(db, 'reminders', reminderId);
+    await updateDoc(docRef, { isTriggered: true });
+  } catch {
+    // Ignore if local reminder
+  }
+}
+
+export async function deleteReminder(reminderId: string) {
+  try {
+    await deleteDoc(doc(db, 'reminders', reminderId));
+  } catch {
+    // Ignore if local reminder
+  }
+}
+
+export async function clearAllReminders(reminderIds: string[]) {
+  await Promise.allSettled(
+    reminderIds.map((id) => deleteDoc(doc(db, 'reminders', id)))
+  );
+}
+
+

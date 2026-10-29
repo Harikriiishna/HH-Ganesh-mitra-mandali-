@@ -135,7 +135,7 @@ export function getUpcoming24hItems(
 export async function checkAndSendAutomatedReminders(
   polls: Poll[],
   announcements: Announcement[],
-  options?: { force?: boolean }
+  options?: { force?: boolean; suppressDeviceAlert?: boolean }
 ): Promise<{ sentCount: number; details: string[] }> {
   const dispatchedKeys = await getDispatchedReminderKeys();
   const upcoming = getUpcoming24hItems(polls, announcements, dispatchedKeys);
@@ -179,11 +179,15 @@ export async function checkAndSendAutomatedReminders(
         deadline: item.deadlineOrDate,
       });
 
-      triggerBrowserNotification(title, {
-        body: message,
-        icon: '/favicon.ico',
-        tag: key,
-      });
+      if (!options?.suppressDeviceAlert) {
+        triggerBrowserNotification(title, {
+          body: message,
+          icon: '/favicon.svg',
+          badge: '/favicon.svg',
+          tag: key,
+          data: { targetView: 'discussions' },
+        });
+      }
 
       await markReminderAsDispatched(key);
       sentCount++;
@@ -205,11 +209,15 @@ export async function checkAndSendAutomatedReminders(
         deadline: item.deadlineOrDate,
       });
 
-      triggerBrowserNotification(title, {
-        body: message,
-        icon: '/favicon.ico',
-        tag: key,
-      });
+      if (!options?.suppressDeviceAlert) {
+        triggerBrowserNotification(title, {
+          body: message,
+          icon: '/favicon.svg',
+          badge: '/favicon.svg',
+          tag: key,
+          data: { targetView: 'announcements' },
+        });
+      }
 
       await markReminderAsDispatched(key);
       sentCount++;
@@ -260,7 +268,11 @@ export async function sendManualReminder(
       deadline: item.deadlineOrDate,
     });
 
-    triggerBrowserNotification(title, { body: message, tag: key });
+    triggerBrowserNotification(title, {
+      body: message,
+      tag: key,
+      data: { targetView: 'discussions' },
+    });
   } else {
     const locationText = item.location ? ` at ${item.location}` : '';
     const title = `🔔 24h Event Reminder: "${item.title}" Tomorrow`;
@@ -278,18 +290,25 @@ export async function sendManualReminder(
       deadline: item.deadlineOrDate,
     });
 
-    triggerBrowserNotification(title, { body: message, tag: key });
+    triggerBrowserNotification(title, {
+      body: message,
+      tag: key,
+      data: { targetView: 'announcements' },
+    });
   }
 
   await markReminderAsDispatched(key);
 }
 
 /**
- * Web Notification API: Request permission for native desktop / mobile alerts
+ * Web Notification API: Request permission for native device notification panel alerts
  */
 export async function requestBrowserNotificationPermission(): Promise<NotificationPermission> {
   if (typeof window !== 'undefined' && 'Notification' in window) {
     try {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/firebase-messaging-sw.js').catch(() => {});
+      }
       const permission = await Notification.requestPermission();
       return permission;
     } catch {
@@ -300,14 +319,61 @@ export async function requestBrowserNotificationPermission(): Promise<Notificati
 }
 
 /**
- * Web Notification API: Show native system notification if permitted
+ * System / Device Notification Panel API:
+ * Posts notifications directly to the OS / Android / Browser Device Notification Panel
+ * using ServiceWorkerRegistration.showNotification (required on Android) with standard
+ * Notification constructor fallback. Never displays an in-app popup overlay.
  */
-export function triggerBrowserNotification(title: string, options?: NotificationOptions): void {
-  if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-    try {
-      new Notification(title, options);
-    } catch {
-      // System notification skipped if not available
+export function triggerBrowserNotification(
+  title: string,
+  options?: NotificationOptions & { data?: Record<string, any> }
+): void {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+
+  const showInDevicePanel = async () => {
+    const notifOptions: NotificationOptions & Record<string, any> = {
+      icon: '/favicon.svg',
+      badge: '/favicon.svg',
+      vibrate: [200, 100, 200],
+      renotify: true,
+      ...options,
+    };
+
+    // 1. Prefer ServiceWorkerRegistration.showNotification so Android & mobile OS
+    // place the alert directly in the device's system notifications panel
+    if ('serviceWorker' in navigator) {
+      try {
+        let reg = await navigator.serviceWorker.getRegistration();
+        if (!reg) {
+          reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+        }
+        if (reg && 'showNotification' in reg) {
+          await reg.showNotification(title, notifOptions);
+          return;
+        }
+      } catch {
+        // Fallback to standard Notification constructor below
+      }
     }
+
+    // 2. Fallback to standard Web Notification API (Desktop / macOS / Windows notification center)
+    try {
+      new Notification(title, notifOptions);
+    } catch {
+      // System notification skipped if unsupported
+    }
+  };
+
+  if (Notification.permission === 'granted') {
+    showInDevicePanel();
+  } else if (Notification.permission === 'default') {
+    Notification.requestPermission()
+      .then((perm) => {
+        if (perm === 'granted') {
+          showInDevicePanel();
+        }
+      })
+      .catch(() => {});
   }
 }
+

@@ -181,12 +181,12 @@ export interface NotificationItem {
   userId: string;
   title: string;
   message: string;
-  type: 'message' | 'announcement' | 'poll' | 'membership' | 'emergency' | 'issue' | 'reminder';
+  type: 'message' | 'announcement' | 'poll' | 'membership' | 'emergency' | 'issue' | 'reminder' | 'cultural';
   isRead: boolean;
   link?: string;
   reminderKey?: string;
   targetId?: string;
-  targetType?: 'poll' | 'event';
+  targetType?: 'poll' | 'event' | 'cultural' | 'custom';
   deadline?: string;
   createdAt: string;
 }
@@ -245,3 +245,48 @@ export interface AdminAction {
   details: string;
   createdAt: string;
 }
+
+export interface CulturalProgram {
+  id: string;
+  title: string;
+  category: string;
+  scheduleDay: string;
+  scheduleTime: string;
+  venue: string;
+  ageGroup: string;
+  description: string;
+  coordinatorName: string;
+  coordinatorPhone?: string;
+  createdBy: string;
+  creatorName: string;
+  createdAt: string;
+}
+
+export interface CompetitionRegistration {
+  id: string;
+  eventId: string;
+  eventName: string;
+  participantName: string;
+  ageGroup: string;
+  phone: string;
+  villageStreet?: string;
+  notes?: string;
+  registeredBy: string;
+  winnerRank?: '1st Place' | '2nd Place' | '3rd Place' | null;
+  createdAt: string;
+}
+
+export interface ReminderItem {
+  id: string;
+  title: string;
+  message: string;
+  remindAt: string;
+  category: 'Pooja' | 'Cultural' | 'Meeting' | 'Poll' | 'General';
+  createdBy: string;
+  creatorName: string;
+  isTriggered?: boolean;
+  createdAt: string;
+}
+
+
+

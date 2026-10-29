@@ -221,6 +221,60 @@
         "createdAt": { "type": "string" }
       },
       "required": ["adminId", "adminName", "actionType", "createdAt"]
+    },
+    "CulturalProgram": {
+      "title": "CulturalProgram",
+      "description": "Festival cultural program or stage event created by members and admins",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string" },
+        "scheduleDay": { "type": "string" },
+        "scheduleTime": { "type": "string" },
+        "venue": { "type": "string" },
+        "ageGroup": { "type": "string" },
+        "description": { "type": "string", "maxLength": 1500 },
+        "coordinatorName": { "type": "string" },
+        "coordinatorPhone": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["title", "category", "scheduleDay", "scheduleTime", "venue", "createdBy", "creatorName", "createdAt"]
+    },
+    "CompetitionRegistration": {
+      "title": "CompetitionRegistration",
+      "description": "Participant or performer registration for a cultural program",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "eventName": { "type": "string" },
+        "participantName": { "type": "string", "maxLength": 120 },
+        "ageGroup": { "type": "string" },
+        "phone": { "type": "string" },
+        "villageStreet": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "registeredBy": { "type": "string" },
+        "winnerRank": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["eventId", "eventName", "participantName", "ageGroup", "phone", "createdAt"]
+    },
+    "ReminderItem": {
+      "title": "ReminderItem",
+      "description": "Scheduled custom community reminder and alert",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "remindAt": { "type": "string" },
+        "category": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "isTriggered": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["title", "message", "remindAt", "category", "createdBy", "creatorName", "createdAt"]
     }
   },
   "firestore": {
@@ -279,6 +333,18 @@
     "/admin_actions/{actionId}": {
       "schema": "AdminAction",
       "description": "Secure audit log of administrative decisions"
+    },
+    "/cultural_programs/{programId}": {
+      "schema": "CulturalProgram",
+      "description": "Cultural programs and stage events added by members and admins"
+    },
+    "/competition_registrations/{regId}": {
+      "schema": "CompetitionRegistration",
+      "description": "Cultural program participant and performer entries"
+    },
+    "/reminders/{reminderId}": {
+      "schema": "ReminderItem",
+      "description": "Custom scheduled reminders and notifications"
     }
   }
 }

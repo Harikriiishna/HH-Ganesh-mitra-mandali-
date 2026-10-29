@@ -39,19 +39,23 @@ messaging.onBackgroundMessage((payload) => {
   self.registration.showNotification(notificationTitle, notificationOptions);
 });
 
-// Handle notification tap / click
+// Handle notification tap / click from the Device Notification Panel
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   if (event.action === 'dismiss') return;
 
   const targetUrl = event.notification.data?.url || '/';
-  
+  const targetView = event.notification.data?.targetView || null;
+
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
-      // Focus existing window if open
+      // Focus existing window if open and tell it which view to navigate to
       for (let i = 0; i < windowClients.length; i++) {
         const client = windowClients[i];
         if (client.url.includes(self.location.origin) && 'focus' in client) {
+          if (targetView) {
+            client.postMessage({ type: 'GMM_NAVIGATE', targetView });
+          }
           return client.focus();
         }
       }
@@ -62,3 +66,4 @@ self.addEventListener('notificationclick', (event) => {
     })
   );
 });
+

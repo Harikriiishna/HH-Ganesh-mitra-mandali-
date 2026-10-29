@@ -1,6 +1,6 @@
 import React from 'react';
-import { Home, Users, MessageSquare, Vote, User, Shield } from 'lucide-react';
-import { useAuth } from '../context/AuthContext.tsx';
+import { Home, Users, MessageSquare, Music, BellRing, User } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext.tsx';
 
 interface BottomNavProps {
   currentView: string;
@@ -9,19 +9,20 @@ interface BottomNavProps {
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({ currentView, onNavigate, unreadCount = 0 }) => {
-  const { isLoggedIn, isAdmin } = useAuth();
+  const { tr } = useLanguage();
 
   const navItems = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'members', label: 'Members', icon: Users },
-    { id: 'chat', label: 'Chat', icon: MessageSquare, badge: unreadCount > 0 ? unreadCount : undefined },
-    { id: 'discussions', label: 'Polls', icon: Vote },
-    { id: 'profile', label: 'Profile', icon: User },
+    { id: 'home', label: tr('Home', 'ಮುಖಪುಟ'), icon: Home },
+    { id: 'cultural', label: tr('Culturals', 'ಸಾಂಸ್ಕೃತಿಕ'), icon: Music },
+    { id: 'chat', label: tr('Chat', 'ಚಾಟ್'), icon: MessageSquare },
+    { id: 'notifications', label: tr('Reminders', 'ಜ್ಞಾಪನೆ'), icon: BellRing, badge: unreadCount > 0 ? unreadCount : undefined },
+    { id: 'members', label: tr('Members', 'ಸದಸ್ಯರು'), icon: Users },
+    { id: 'profile', label: tr('Profile', 'ಖಾತೆ'), icon: User },
   ];
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-header)] backdrop-blur-md border-t border-[var(--border-default)] shadow-lg pb-safe transition-colors duration-200">
-      <div className="grid grid-cols-5 h-16 items-center px-1">
+    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-header)] backdrop-blur-md border-t border-[var(--border-default)] shadow-lg pb-safe transition-colors duration-200">
+      <div className="grid grid-cols-6 h-16 items-center px-1">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = currentView === item.id;

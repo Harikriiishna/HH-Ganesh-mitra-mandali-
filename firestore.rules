@@ -88,5 +88,20 @@ service cloud.firestore {
     match /push_broadcasts/{broadcastId} {
       allow read, write: if true;
     }
+
+    // Cultural Programs & Stage Schedule (Added by Members & Admins)
+    match /cultural_programs/{programId} {
+      allow read, write: if true;
+    }
+
+    // Cultural Programs & Competition Participant Registrations
+    match /competition_registrations/{regId} {
+      allow read, write: if true;
+    }
+
+    // Scheduled Community Reminders & Alerts
+    match /reminders/{reminderId} {
+      allow read, write: if true;
+    }
   }
 }

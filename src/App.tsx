@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { ThemeProvider } from './context/ThemeContext.tsx';
+import { LanguageProvider } from './context/LanguageContext.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { Navbar } from './components/Navbar.tsx';
 import { BottomNav } from './components/BottomNav.tsx';
@@ -12,6 +13,7 @@ import { SplashScreen } from './components/SplashScreen.tsx';
 import { EmergencyBanner } from './components/EmergencyBanner.tsx';
 import { EmergencyModal } from './components/EmergencyModal.tsx';
 import { UrgentAlertOverlay, type UrgentAlertData } from './components/UrgentAlertOverlay.tsx';
+import { DeviceNotificationPopup } from './components/DeviceNotificationPopup.tsx';
 import { JoinModal } from './components/JoinModal.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
@@ -28,6 +30,7 @@ import { ProfileView } from './views/ProfileView.tsx';
 import { NotificationsView } from './views/NotificationsView.tsx';
 import { AdminDashboardView } from './views/AdminDashboardView.tsx';
 import { DriveView } from './views/DriveView.tsx';
+import { CulturalAartiView } from './views/CulturalAartiView.tsx';
 
 // Services
 import {
@@ -42,6 +45,9 @@ import {
   subscribeEmergencies,
   subscribeNotifications,
   subscribeAdminActions,
+  subscribeCulturalPrograms,
+  subscribeCompetitionRegistrations,
+  subscribeReminders,
   DEFAULT_APP_SETTINGS,
 } from './services/mandaliService.ts';
 import { checkAndSendAutomatedReminders } from './services/reminderService.ts';
@@ -69,6 +75,9 @@ import type {
   EmergencyReport,
   NotificationItem,
   AdminAction,
+  CulturalProgram,
+  CompetitionRegistration,
+  ReminderItem,
 } from './types.ts';
 
 function MandaliAppContent() {
@@ -108,6 +117,9 @@ function MandaliAppContent() {
   const [emergencies, setEmergencies] = useState<EmergencyReport[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAction[]>([]);
+  const [culturalPrograms, setCulturalPrograms] = useState<CulturalProgram[]>([]);
+  const [competitionRegistrations, setCompetitionRegistrations] = useState<CompetitionRegistration[]>([]);
+  const [reminders, setReminders] = useState<ReminderItem[]>([]);
 
   // Reset offline banner when device goes offline
   useEffect(() => {
@@ -164,6 +176,9 @@ function MandaliAppContent() {
     const unsubPolls = subscribePolls(setPolls);
     const unsubIssues = subscribeIssues(setIssues);
     const unsubEmergencies = subscribeEmergencies(setEmergencies);
+    const unsubCultural = subscribeCulturalPrograms(setCulturalPrograms);
+    const unsubCompetitions = subscribeCompetitionRegistrations(setCompetitionRegistrations);
+    const unsubReminders = subscribeReminders(setReminders);
 
     return () => {
       unsubSettings();
@@ -174,6 +189,9 @@ function MandaliAppContent() {
       unsubPolls();
       unsubIssues();
       unsubEmergencies();
+      unsubCultural();
+      unsubCompetitions();
+      unsubReminders();
     };
   }, []);
 
@@ -187,14 +205,9 @@ function MandaliAppContent() {
     };
   }, []);
 
-  // Notifications listener
+  // Notifications listener (available to all users including public visitors for broadcast alerts)
   useEffect(() => {
-    if (!currentUser) {
-      // Public visitors don't have individual notifications
-      setNotifications([]);
-      return;
-    }
-    const userId = currentUser.uid;
+    const userId = currentUser?.uid || 'public';
     const unsubNotifs = subscribeNotifications(userId, isAdmin, setNotifications);
     return () => unsubNotifs();
   }, [currentUser?.uid, isAdmin]);
@@ -203,12 +216,12 @@ function MandaliAppContent() {
   useEffect(() => {
     if (polls.length === 0 && announcements.length === 0) return;
 
-    // Scan immediately on data load/update
-    checkAndSendAutomatedReminders(polls, announcements).catch(() => {
+    // Scan silently on initial data load so no notification fires when user enters the app
+    checkAndSendAutomatedReminders(polls, announcements, { suppressDeviceAlert: true }).catch(() => {
       // Safely handled in background
     });
 
-    // Check periodically every 60 seconds
+    // Check periodically every 60 seconds for newly approaching deadlines
     const reminderInterval = setInterval(() => {
       checkAndSendAutomatedReminders(polls, announcements).catch(() => {
         // Silently handled in background
@@ -217,6 +230,22 @@ function MandaliAppContent() {
 
     return () => clearInterval(reminderInterval);
   }, [polls, announcements]);
+
+  // Register Service Worker & request OS Device Notification Panel permission on first interaction
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/firebase-messaging-sw.js').catch(() => {});
+    }
+    const enableDevicePanelOnFirstTap = () => {
+      if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+      window.removeEventListener('click', enableDevicePanelOnFirstTap);
+    };
+    window.addEventListener('click', enableDevicePanelOnFirstTap, { once: true });
+    return () => window.removeEventListener('click', enableDevicePanelOnFirstTap);
+  }, []);
 
   // Firebase Cloud Messaging Live Push Broadcasts listener
   useEffect(() => {
@@ -504,9 +533,11 @@ function MandaliAppContent() {
           {currentView === 'notifications' && (
             <NotificationsView
               notifications={notifications}
+              reminders={reminders}
               polls={polls}
               announcements={announcements}
               onNavigate={setCurrentView}
+              onOpenAuth={() => setShowAuthModal(true)}
             />
           )}
 
@@ -514,6 +545,14 @@ function MandaliAppContent() {
             <DriveView
               onOpenAuth={() => setShowAuthModal(true)}
               onNavigate={setCurrentView}
+            />
+          )}
+
+          {currentView === 'cultural' && (
+            <CulturalAartiView
+              programs={culturalPrograms}
+              registrations={competitionRegistrations}
+              onOpenAuth={() => setShowAuthModal(true)}
             />
           )}
 
@@ -533,6 +572,19 @@ function MandaliAppContent() {
           )}
         </ErrorBoundary>
       </main>
+
+      {/* Live On-Device Popup Notification Toast Banner for Announcements, Members, Polls, Culturals, Messages & Reminders */}
+      <DeviceNotificationPopup
+        announcements={announcements}
+        members={members}
+        joinRequests={joinRequests}
+        polls={polls}
+        culturalPrograms={culturalPrograms}
+        chatMessages={chatMessages}
+        reminders={reminders}
+        currentUserId={currentUser?.uid}
+        onNavigate={setCurrentView}
+      />
 
       {/* Mobile Bottom Thumb Navigation */}
       <BottomNav
@@ -590,9 +642,11 @@ export default function App() {
       fallbackDescription="An unexpected startup or rendering state occurred. Devotees and members can reload the application to restore services."
     >
       <ThemeProvider>
-        <AuthProvider>
-          <MandaliAppContent />
-        </AuthProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <MandaliAppContent />
+          </AuthProvider>
+        </LanguageProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );
