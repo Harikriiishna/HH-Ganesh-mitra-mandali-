@@ -6,6 +6,7 @@ export interface UserAccount {
   fullName: string;
   role: UserRole;
   isApproved: boolean;
+  securityPin?: string;
   avatarUrl?: string;
   villageAddress?: string;
   bio?: string;
@@ -174,6 +175,8 @@ export interface Announcement {
   priority?: 'urgent' | 'high' | 'normal';
   isUrgent?: boolean;
   imageUrl?: string;
+  videoUrl?: string;
+  mediaType?: 'image' | 'video';
 }
 
 export interface NotificationItem {
@@ -203,6 +206,8 @@ export interface IssueReport {
   category: string;
   description: string;
   imageUrl?: string;
+  videoUrl?: string;
+  mediaType?: 'image' | 'video';
   priority: IssuePriority;
   status: IssueStatus;
   adminResponse?: string;

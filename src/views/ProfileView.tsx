@@ -82,6 +82,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenAuth, onOpenJoin
   const [showThemeModal, setShowThemeModal] = useState(false);
 
   const [fullName, setFullName] = useState(currentUser?.fullName || '');
+  const [securityPin, setSecurityPin] = useState(currentUser?.securityPin || '1234');
+  const [showPin, setShowPin] = useState(false);
   const [villageAddress, setVillageAddress] = useState(currentUser?.villageAddress || '');
   const [bio, setBio] = useState(currentUser?.bio || '');
   const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatarUrl || '');
@@ -165,20 +167,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenAuth, onOpenJoin
         </div>
         <h2 className="text-lg font-bold text-[var(--text-primary)]">Member Profile</h2>
         <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-          Sign in with your mobile number to view and manage your Ganesh Mitra Mandali membership profile and application settings.
+          Sign in with your mobile OTP and 4-digit Security PIN to view and manage your Ganesh Mitra Mandali membership profile and application settings.
         </p>
         <div className="pt-2 flex flex-col gap-2">
           <button
             onClick={onOpenAuth}
             className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-xs"
           >
-            Sign In with Mobile
+            Sign In with OTP & Security PIN
           </button>
           <button
             onClick={onOpenJoin}
             className="w-full py-2.5 rounded-xl border border-[var(--border-default)] text-[var(--text-secondary)] font-bold text-xs hover:bg-[var(--bg-surface-muted)] transition"
           >
-            Apply to Join Mandali
+            Sign Up & Join Mandali
           </button>
         </div>
       </div>
@@ -194,10 +196,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenAuth, onOpenJoin
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
+    const cleanPin = securityPin.replace(/\D/g, '').slice(0, 4);
+    if (cleanPin.length !== 4) {
+      setProfileError('Please enter a valid 4-digit numeric Security PIN.');
+      return;
+    }
     setIsSaving(true);
     try {
       const payload = {
         fullName: fullName.trim(),
+        securityPin: cleanPin,
         villageAddress: villageAddress.trim() || undefined,
         bio: bio.trim() || undefined,
         avatarUrl: avatarUrl.trim() || undefined,
@@ -209,7 +217,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenAuth, onOpenJoin
 
       // Update in public profiles if user is an approved member
       if (currentUser.isApproved) {
-        await updateProfile(currentUser.uid, payload);
+        await updateProfile(currentUser.uid, {
+          fullName: payload.fullName,
+          villageAddress: payload.villageAddress,
+          bio: payload.bio,
+          avatarUrl: payload.avatarUrl,
+          isPhonePublic: payload.isPhonePublic,
+          areasOfInterest: payload.areasOfInterest,
+        });
       }
 
       setSavedSuccess(true);
@@ -714,16 +729,45 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenAuth, onOpenJoin
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
-              Mobile Number (Fixed Verified Identity)
-            </label>
-            <input
-              type="text"
-              disabled
-              value={`+91 ${currentUser?.mobileNumber}`}
-              className="w-full text-xs p-2.5 rounded-xl border border-[var(--border-default)] bg-slate-100 dark:bg-slate-800/80 font-mono text-slate-500 dark:text-slate-400 cursor-not-allowed"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                Mobile Number (Fixed Verified Identity)
+              </label>
+              <input
+                type="text"
+                disabled
+                value={`+91 ${currentUser?.mobileNumber}`}
+                className="w-full text-xs p-2.5 rounded-xl border border-[var(--border-default)] bg-slate-100 dark:bg-slate-800/80 font-mono text-slate-500 dark:text-slate-400 cursor-not-allowed"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1 flex items-center gap-1">
+                <Key className="w-3.5 h-3.5 text-red-600" />
+                <span>4-Digit Login Security PIN *</span>
+              </label>
+              <div className="relative">
+                <input
+                  type={showPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  required
+                  maxLength={4}
+                  value={securityPin}
+                  onChange={(e) => setSecurityPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="4-digit PIN"
+                  className="w-full text-xs p-2.5 pr-9 rounded-xl border border-[var(--border-default)] bg-[var(--bg-input)] text-[var(--text-primary)] font-mono tracking-widest font-bold focus:ring-2 focus:ring-red-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPin(!showPin)}
+                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                  title={showPin ? 'Hide PIN' : 'Show PIN'}
+                >
+                  {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
           </div>
 
           <div>

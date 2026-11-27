@@ -31,6 +31,7 @@ import { EmptyState } from '../components/EmptyState.tsx';
 import { PollCharts } from '../components/PollCharts.tsx';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
+import { ImageGalleryPicker } from '../components/ImageGalleryPicker.tsx';
 import type { DiscussionTopic, Poll, PollOption } from '../types.ts';
 
 interface DiscussionsViewProps {
@@ -139,6 +140,7 @@ export const DiscussionsView: React.FC<DiscussionsViewProps> = ({
   const [discCategory, setDiscCategory] = useState(DISCUSSION_CATEGORIES[0]);
   const [discContent, setDiscContent] = useState('');
   const [discMediaUrl, setDiscMediaUrl] = useState('');
+  const [discMediaType, setDiscMediaType] = useState<'image' | 'video'>('image');
   const [expandedDiscussionId, setExpandedDiscussionId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
 
@@ -229,7 +231,13 @@ export const DiscussionsView: React.FC<DiscussionsViewProps> = ({
       let mType: 'image' | 'video' | undefined = undefined;
       if (discMediaUrl.trim()) {
         const u = discMediaUrl.toLowerCase();
-        mType = u.match(/\.(mp4|webm|mov)$/) || u.includes('youtube') ? 'video' : 'image';
+        mType =
+          discMediaType === 'video' ||
+          u.startsWith('data:video/') ||
+          u.match(/\.(mp4|webm|mov)$/) ||
+          u.includes('youtube')
+            ? 'video'
+            : 'image';
       }
 
       await createDiscussion({
@@ -248,6 +256,7 @@ export const DiscussionsView: React.FC<DiscussionsViewProps> = ({
       setDiscTitle('');
       setDiscContent('');
       setDiscMediaUrl('');
+      setDiscMediaType('image');
     } catch (err: any) {
       setDiscSubmitError(err?.message || 'Failed to create discussion topic. Please try again.');
     }
@@ -864,7 +873,7 @@ export const DiscussionsView: React.FC<DiscussionsViewProps> = ({
       {/* CREATE DISCUSSION MODAL */}
       {showCreateDiscussion && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl p-5 border border-slate-200 space-y-4">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl p-5 border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
             <h2 className="text-base font-bold text-slate-900">Start Committee Discussion</h2>
             {discSubmitError && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">
@@ -917,18 +926,15 @@ export const DiscussionsView: React.FC<DiscussionsViewProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Attach Photo / Video URL (Optional)
-                </label>
-                <input
-                  type="url"
-                  value={discMediaUrl}
-                  onChange={(e) => setDiscMediaUrl(e.target.value)}
-                  placeholder="https://example.com/festival-photo.jpg or video link"
-                  className="w-full text-xs p-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-red-500 font-mono"
-                />
-              </div>
+              <ImageGalleryPicker
+                value={discMediaUrl}
+                onChange={setDiscMediaUrl}
+                onMediaTypeChange={setDiscMediaType}
+                allowVideo={true}
+                label="Attach Photo or Video (Optional)"
+                helperText="Upload photo or video from gallery, drag & drop, or capture via camera"
+                shape="banner"
+              />
 
               <div className="flex gap-2.5 pt-2">
                 <button

@@ -62,6 +62,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
   const [eventDate, setEventDate] = useState('');
   const [eventLocation, setEventLocation] = useState('Ganesh Mandapa, H. Hosahalli');
   const [announcementImage, setAnnouncementImage] = useState('');
+  const [announcementMediaType, setAnnouncementMediaType] = useState<'image' | 'video'>('image');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [reminderSendingId, setReminderSendingId] = useState<string | null>(null);
   const [reminderFeedback, setReminderFeedback] = useState<string | null>(null);
@@ -108,6 +109,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
           eventDate: isScheduledEvent && eventDate ? new Date(eventDate).toISOString() : undefined,
           eventLocation: isScheduledEvent ? eventLocation.trim() || 'Ganesh Mandapa, H. Hosahalli' : undefined,
           imageUrl: announcementImage || undefined,
+          mediaType: announcementImage ? announcementMediaType : undefined,
         },
         currentUser.uid,
         currentUser.fullName || 'Mandali Member'
@@ -134,6 +136,7 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
       setTitle('');
       setContent('');
       setAnnouncementImage('');
+      setAnnouncementMediaType('image');
       setIsPinned(false);
       setIsUrgent(false);
       setIsScheduledEvent(false);
@@ -477,12 +480,24 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                   </div>
                 )}
                 {item.imageUrl && (
-                  <div className="mt-3 rounded-2xl overflow-hidden border border-slate-200/80 shadow-2xs max-h-72">
-                    <img
-                      src={item.imageUrl}
-                      alt={item.title}
-                      className="w-full h-full max-h-72 object-cover"
-                    />
+                  <div className="mt-3 rounded-2xl overflow-hidden border border-slate-200/80 shadow-2xs max-h-80 bg-slate-900">
+                    {item.mediaType === 'video' ||
+                    item.imageUrl.startsWith('data:video/') ||
+                    /\.(mp4|webm|mov|ogg)(\?|$)/i.test(item.imageUrl) ? (
+                      <video
+                        src={item.imageUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="w-full max-h-80 object-contain bg-black"
+                      />
+                    ) : (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        className="w-full h-full max-h-72 object-cover"
+                      />
+                    )}
                   </div>
                 )}
 
@@ -631,12 +646,14 @@ export const AnnouncementsView: React.FC<AnnouncementsViewProps> = ({
                 />
               </div>
 
-              {/* Event / Notice Photo from Gallery */}
+              {/* Event / Notice Photo or Video from Gallery / Camera */}
               <ImageGalleryPicker
                 value={announcementImage}
                 onChange={setAnnouncementImage}
-                label="Event Photo / Banner (Optional)"
-                helperText="Select a photo directly from your device gallery"
+                onMediaTypeChange={setAnnouncementMediaType}
+                allowVideo={true}
+                label="Event Photo or Video Banner (Optional)"
+                helperText="Upload photo or video from gallery, drag & drop, or capture via camera"
                 shape="banner"
               />
 

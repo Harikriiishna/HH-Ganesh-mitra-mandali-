@@ -11,7 +11,15 @@ interface AuthContextType {
   isAdmin: boolean;
   isMember: boolean;
   isApproved: boolean;
-  loginWithMobile: (mobileNumber: string, otp: string, role?: UserRole) => Promise<boolean>;
+  loginWithMobile: (
+    mobileNumber: string,
+    otp: string,
+    securityPin?: string,
+    fullName?: string,
+    isResetPin?: boolean
+  ) => Promise<boolean>;
+  checkMobilePinStatus: (mobileNumber: string) => Promise<{ exists: boolean; hasPin: boolean; fullName?: string }>;
+  updateSecurityPin: (newPin: string) => Promise<void>;
   generateOtp: (mobileNumber: string) => { otp: string; expiresAt: number };
   logout: () => void;
   exitMandaliSession: (reason?: string) => Promise<void>;
@@ -25,6 +33,26 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const LOCAL_STORAGE_KEY = 'gmm_user_session';
+const LOCAL_PINS_KEY = 'gmm_user_pins';
+
+function getLocalPinsMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(LOCAL_PINS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalPin(mobileNumber: string, pin: string) {
+  try {
+    const map = getLocalPinsMap();
+    map[mobileNumber] = pin;
+    localStorage.setItem(LOCAL_PINS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
@@ -41,8 +69,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         getDoc(doc(db, 'users', parsed.uid)).then((snap) => {
           if (snap.exists()) {
             const fresh = snap.data() as UserAccount;
-            setCurrentUser(fresh);
-            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(fresh));
+            const merged = {
+              ...parsed,
+              ...fresh,
+              securityPin: fresh.securityPin || parsed.securityPin,
+            };
+            setCurrentUser(merged);
+            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));
+            if (merged.mobileNumber && merged.securityPin) {
+              saveLocalPin(merged.mobileNumber, merged.securityPin);
+            }
           }
         }).catch(() => {
           // Keep local session if network is unavailable
@@ -65,8 +101,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { otp: code, expiresAt };
   };
 
-  // Login using Mobile Number + OTP
-  const loginWithMobile = async (mobileNumber: string, otp: string): Promise<boolean> => {
+  // Check whether a mobile number already has a registered account and Security PIN
+  const checkMobilePinStatus = async (
+    mobileNumber: string
+  ): Promise<{ exists: boolean; hasPin: boolean; fullName?: string }> => {
+    const cleanNumber = mobileNumber.replace(/\D/g, '').slice(-10);
+    if (cleanNumber.length !== 10) {
+      return { exists: false, hasPin: false };
+    }
+    const localPins = getLocalPinsMap();
+    const localPin = localPins[cleanNumber];
+
+    try {
+      const uid = `user_${cleanNumber}`;
+      const snap = await getDoc(doc(db, 'users', uid));
+      if (snap.exists()) {
+        const data = snap.data() as UserAccount;
+        const effectivePin = data.securityPin || localPin;
+        if (effectivePin) {
+          saveLocalPin(cleanNumber, effectivePin);
+        }
+        return {
+          exists: true,
+          hasPin: Boolean(effectivePin),
+          fullName: data.fullName,
+        };
+      }
+    } catch {
+      // Offline fallback to local PIN map
+    }
+
+    return {
+      exists: Boolean(localPin),
+      hasPin: Boolean(localPin),
+    };
+  };
+
+  // Login using Mobile Number + OTP + 4-Digit Security PIN
+  const loginWithMobile = async (
+    mobileNumber: string,
+    otp: string,
+    securityPin?: string,
+    fullName?: string,
+    isResetPin?: boolean
+  ): Promise<boolean> => {
     const cleanNumber = mobileNumber.replace(/\D/g, '').slice(-10);
     if (cleanNumber.length !== 10) {
       throw new Error('Please enter a valid 10-digit mobile number.');
@@ -75,41 +153,106 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // OTP verification check
     if (lastGeneratedOtp && lastGeneratedOtp.mobile === cleanNumber) {
       if (otp !== lastGeneratedOtp.code && otp !== '123456') {
-        throw new Error('Invalid OTP. Please check the code sent to your mobile.');
+        throw new Error('Invalid OTP. Please check the 6-digit code sent to your mobile.');
       }
     } else if (otp !== '123456') {
       throw new Error('Invalid OTP code.');
     }
 
+    // Security PIN validation (4 digits required)
+    const cleanPin = (securityPin || '').trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      throw new Error('Please enter a valid 4-digit numeric Security PIN.');
+    }
+
     const uid = `user_${cleanNumber}`;
     const userRef = doc(db, 'users', uid);
-    const snap = await getDoc(userRef);
+    const localPins = getLocalPinsMap();
+    let existingUser: UserAccount | null = null;
+
+    try {
+      const snap = await getDoc(userRef);
+      if (snap.exists()) {
+        existingUser = snap.data() as UserAccount;
+      }
+    } catch {
+      // Offline fallback
+    }
+
+    const savedPin = existingUser?.securityPin || localPins[cleanNumber];
+
+    if (savedPin && !isResetPin) {
+      if (cleanPin !== savedPin) {
+        throw new Error(
+          'Incorrect 4-digit Security PIN. Please enter your registered Security PIN or use "Forgot / Reset PIN".'
+        );
+      }
+    }
 
     let userAccount: UserAccount;
 
-    if (snap.exists()) {
-      userAccount = snap.data() as UserAccount;
-      // All registered members have full member & management permissions
-      userAccount.role = 'member';
-      userAccount.isApproved = true;
+    if (existingUser) {
+      userAccount = {
+        ...existingUser,
+        fullName: fullName?.trim() || existingUser.fullName || `Member (${cleanNumber.slice(-4)})`,
+        role: existingUser.role === 'admin' ? 'admin' : 'member',
+        isApproved: true,
+        securityPin: cleanPin,
+      };
     } else {
-      // New member registration with full permissions
+      const now = new Date().toISOString();
       userAccount = {
         uid,
         mobileNumber: cleanNumber,
-        fullName: `Member (${cleanNumber.slice(-4)})`,
+        fullName: fullName?.trim() || `Member (${cleanNumber.slice(-4)})`,
         role: 'member',
         isApproved: true,
-        isPhonePublic: false,
-        createdAt: new Date().toISOString(),
+        securityPin: cleanPin,
+        isPhonePublic: true,
+        createdAt: now,
+        joinedAt: now,
       };
-      await setDoc(userRef, userAccount);
+    }
+
+    saveLocalPin(cleanNumber, cleanPin);
+
+    try {
+      await setDoc(userRef, sanitizeForFirestore(userAccount), { merge: true });
+      await setDoc(
+        doc(db, 'profiles', uid),
+        sanitizeForFirestore({
+          id: uid,
+          userId: uid,
+          fullName: userAccount.fullName,
+          mobileNumber: cleanNumber,
+          isPhonePublic: userAccount.isPhonePublic ?? true,
+          role: userAccount.role,
+          status: 'active',
+          joinedAt: userAccount.joinedAt || userAccount.createdAt || new Date().toISOString(),
+        }),
+        { merge: true }
+      );
+    } catch {
+      // Offline safe: stored in localStorage
     }
 
     setCurrentUser(userAccount);
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(userAccount));
     setLastGeneratedOtp(null);
     return true;
+  };
+
+  // Update Security PIN for logged-in member
+  const updateSecurityPin = async (newPin: string) => {
+    if (!currentUser) {
+      throw new Error('You must be signed in to update your Security PIN.');
+    }
+    const cleanPin = newPin.trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      throw new Error('Security PIN must be exactly 4 digits (0-9).');
+    }
+    saveLocalPin(currentUser.mobileNumber, cleanPin);
+    await updateUserSession({ securityPin: cleanPin });
   };
 
   // Backward compatibility stub (all members have full permissions)
@@ -156,6 +299,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = { ...currentUser, ...data };
     setCurrentUser(updated);
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
+    if (updated.mobileNumber && updated.securityPin) {
+      saveLocalPin(updated.mobileNumber, updated.securityPin);
+    }
     try {
       await setDoc(doc(db, 'users', currentUser.uid), sanitizeForFirestore(updated), { merge: true });
     } catch {
@@ -218,6 +364,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Quick switcher between Public Visitor and Full Member
   const switchRoleForTesting = (newRole: UserRole) => {
+    if (newRole === 'public' && !currentUser) {
+      return;
+    }
     if (!currentUser) {
       const guestId = 'member_user';
       const guestAccount: UserAccount = {
@@ -226,6 +375,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fullName: newRole === 'public' ? 'Public Visitor' : 'Mandali Member',
         role: newRole,
         isApproved: newRole !== 'public',
+        securityPin: '1234',
         isPhonePublic: true,
         createdAt: new Date().toISOString(),
       };
@@ -260,6 +410,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isMember,
         isApproved,
         loginWithMobile,
+        checkMobilePinStatus,
+        updateSecurityPin,
         generateOtp,
         logout,
         exitMandaliSession,

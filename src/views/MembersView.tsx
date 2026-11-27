@@ -64,7 +64,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onOpenJoin,
   onOpenAuth,
 }) => {
-  const { currentUser, isLoggedIn, rejoinMandaliSession } = useAuth();
+  const { currentUser, isLoggedIn, isMember, rejoinMandaliSession } = useAuth();
   const [activeTab, setActiveTab] = useState<'approved' | 'activity' | 'approvals'>('approved');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'member' | 'admin'>('all');
@@ -245,6 +245,82 @@ export const MembersView: React.FC<MembersViewProps> = ({
       setIsProcessingId(null);
     }
   };
+
+  // Strict privacy guard: Do NOT show members information to people who have not signed up / logged in as a member
+  if (!isLoggedIn || !isMember) {
+    return (
+      <div className="max-w-lg mx-auto my-8 p-6 sm:p-8 bg-white rounded-3xl border border-slate-200 shadow-sm text-center space-y-5 animate-in fade-in duration-300">
+        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-red-600 to-amber-600 text-white flex items-center justify-center mx-auto shadow-md">
+          <Shield className="w-8 h-8" />
+        </div>
+
+        <div className="space-y-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-[11px] font-extrabold uppercase tracking-wider">
+            <span>Protected Village Directory</span>
+          </span>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+            Members Information is Private
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Member names, mobile numbers, village addresses, and QR event passes are strictly hidden for people who have not signed up in Shri Ganesh Mitra Mandali.
+          </p>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 text-left space-y-1.5 text-xs text-amber-950">
+          <p className="font-bold flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>How to access the Members Directory:</span>
+          </p>
+          <p className="text-[11px] text-amber-900/90 pl-5">
+            1. Sign up as a Mandali member or sign in with your registered 10-digit mobile number.
+          </p>
+          <p className="text-[11px] text-amber-900/90 pl-5">
+            2. Verify your 6-digit OTP and 4-digit Security PIN.
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="w-full sm:w-auto px-5 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs shadow-sm flex items-center justify-center gap-2 transition active:scale-95 cursor-pointer"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>Sign In (OTP & Security PIN)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenJoin}
+            className="w-full sm:w-auto px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-amber-950 font-extrabold text-xs shadow-sm flex items-center justify-center gap-2 transition active:scale-95 cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Sign Up to Join Mandali</span>
+          </button>
+        </div>
+
+        {isLoggedIn && !isMember && (
+          <div className="pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={isRejoining}
+              onClick={async () => {
+                setIsRejoining(true);
+                try {
+                  await rejoinMandaliSession();
+                } finally {
+                  setIsRejoining(false);
+                }
+              }}
+              className="text-xs font-bold text-red-700 hover:text-red-800 hover:underline"
+            >
+              {isRejoining ? 'Reactivating Membership...' : 'Previously exited? Click here to Rejoin Mandali'}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5 pb-12 animate-in fade-in duration-300">

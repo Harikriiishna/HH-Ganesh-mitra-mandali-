@@ -13,6 +13,7 @@ import {
 import { reportIssue, updateIssueStatus } from '../services/mandaliService.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
+import { ImageGalleryPicker } from '../components/ImageGalleryPicker.tsx';
 import type { IssueReport, IssueStatus, IssuePriority } from '../types.ts';
 
 interface IssuesViewProps {
@@ -39,6 +40,7 @@ export const IssuesView: React.FC<IssuesViewProps> = ({ issues = [], onOpenAuth 
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<IssuePriority>('medium');
   const [imageUrl, setImageUrl] = useState('');
+  const [issueMediaType, setIssueMediaType] = useState<'image' | 'video'>('image');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [issueError, setIssueError] = useState<string | null>(null);
@@ -71,12 +73,14 @@ export const IssuesView: React.FC<IssuesViewProps> = ({ issues = [], onOpenAuth 
         description: description.trim(),
         priority,
         imageUrl: imageUrl.trim() || undefined,
+        mediaType: imageUrl.trim() ? issueMediaType : undefined,
       });
 
       setShowModal(false);
       setTitle('');
       setDescription('');
       setImageUrl('');
+      setIssueMediaType('image');
     } catch (err: any) {
       setIssueError(err?.message || 'Failed to submit issue report. Please try again.');
     } finally {
@@ -254,13 +258,25 @@ export const IssuesView: React.FC<IssuesViewProps> = ({ issues = [], onOpenAuth 
               </p>
 
               {item.imageUrl && (
-                <div className="mt-2">
-                  <img
-                    src={item.imageUrl}
-                    alt="Issue photo"
-                    referrerPolicy="no-referrer"
-                    className="max-h-48 rounded-xl object-cover border border-slate-200 shadow-2xs"
-                  />
+                <div className="mt-2 rounded-xl overflow-hidden border border-slate-200 shadow-2xs max-h-64 bg-slate-900">
+                  {item.mediaType === 'video' ||
+                  item.imageUrl.startsWith('data:video/') ||
+                  /\.(mp4|webm|mov|ogg)(\?|$)/i.test(item.imageUrl) ? (
+                    <video
+                      src={item.imageUrl}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full max-h-64 object-contain bg-black"
+                    />
+                  ) : (
+                    <img
+                      src={item.imageUrl}
+                      alt="Issue photo"
+                      referrerPolicy="no-referrer"
+                      className="w-full max-h-60 object-cover"
+                    />
+                  )}
                 </div>
               )}
 
@@ -423,18 +439,15 @@ export const IssuesView: React.FC<IssuesViewProps> = ({ issues = [], onOpenAuth 
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Photo URL (Optional)
-                </label>
-                <input
-                  type="url"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="https://example.com/issue-photo.jpg"
-                  className="w-full text-xs p-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-red-500"
-                />
-              </div>
+              <ImageGalleryPicker
+                value={imageUrl}
+                onChange={setImageUrl}
+                onMediaTypeChange={setIssueMediaType}
+                allowVideo={true}
+                label="Problem Photo or Video Proof (Optional)"
+                helperText="Select from gallery, drag & drop, or take photo/video with camera"
+                shape="banner"
+              />
 
               <div className="flex gap-2.5 pt-2">
                 <button

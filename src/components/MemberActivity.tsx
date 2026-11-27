@@ -53,7 +53,7 @@ export const MemberActivity: React.FC<MemberActivityProps> = ({
   onSharePollToChat,
   compact = false,
 }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, isMember } = useAuth();
   const [selectedFilter, setSelectedFilter] = useState<'all' | ActivityType>('all');
   const [searchQuery, setSearchQuery] = useState('');
   
@@ -90,25 +90,27 @@ export const MemberActivity: React.FC<MemberActivityProps> = ({
   const activities: MemberActivityItem[] = useMemo(() => {
     const items: MemberActivityItem[] = [];
 
-    // 1. Members Joined (Approved)
-    members.forEach((m) => {
-      items.push({
-        id: `member_${m.id}`,
-        type: 'member_joined',
-        title: `${m.fullName} joined the Mandali`,
-        description: m.villageAddress
-          ? `Resident of ${m.villageAddress} is now an active verified village member.`
-          : 'Joined as an approved member of the village community.',
-        timestamp: m.joinedAt || new Date().toISOString(),
-        actorName: m.fullName,
-        actorAvatar: m.avatarUrl,
-        targetId: m.id,
-        badge: m.role === 'admin' ? 'Administrator' : 'Verified Member',
-        meta: {
-          category: 'Membership',
-        },
+    // 1. Members Joined (Approved) — Only visible to signed-up Mandali members
+    if (isMember) {
+      members.forEach((m) => {
+        items.push({
+          id: `member_${m.id}`,
+          type: 'member_joined',
+          title: `${m.fullName} joined the Mandali`,
+          description: m.villageAddress
+            ? `Resident of ${m.villageAddress} is now an active verified village member.`
+            : 'Joined as an approved member of the village community.',
+          timestamp: m.joinedAt || new Date().toISOString(),
+          actorName: m.fullName,
+          actorAvatar: m.avatarUrl,
+          targetId: m.id,
+          badge: m.role === 'admin' ? 'Administrator' : 'Verified Member',
+          meta: {
+            category: 'Membership',
+          },
+        });
       });
-    });
+    }
 
     // 2. Polls Created & Completed
     polls.forEach((p) => {
@@ -185,7 +187,7 @@ export const MemberActivity: React.FC<MemberActivityProps> = ({
     return items.sort(
       (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
     );
-  }, [members, polls, issues, announcements]);
+  }, [members, polls, issues, announcements, isMember]);
 
   // Filtered Activities
   const filteredActivities = useMemo(() => {

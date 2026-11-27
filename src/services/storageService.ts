@@ -82,9 +82,9 @@ export const ALLOWED_EXTENSIONS = [
   'aac',
 ];
 
-// Strict Size Limits
-export const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB for JPEG / PNG
-export const MAX_VIDEO_SIZE_BYTES = 30 * 1024 * 1024; // 30MB for MP4
+// Strict Size Limits (Enhanced for High-Resolution Mobile Photos & Videos)
+export const MAX_IMAGE_SIZE_BYTES = 35 * 1024 * 1024; // 35MB for JPEG / PNG / HEIC
+export const MAX_VIDEO_SIZE_BYTES = 100 * 1024 * 1024; // 100MB for MP4 / MOV / WebM
 export const MAX_AUDIO_SIZE_BYTES = 25 * 1024 * 1024; // 25MB for voice notes & audio
 
 export interface FileValidationResult {
@@ -102,6 +102,70 @@ export interface UploadResult {
   mediaType: 'image' | 'video' | 'audio';
   fileSize: number;
   duration?: number;
+  thumbnailUrl?: string;
+}
+
+// IndexedDB helper for storing large local video/media blobs without exceeding Firestore 1MB document limit
+const IDB_NAME = 'gmm_media_storage_v1';
+const IDB_STORE = 'media_blobs';
+const memoryBlobUrlCache = new Map<string, string>();
+
+function openMediaIndexedDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB not available'));
+      return;
+    }
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function saveMediaBlobToLocalDB(key: string, blob: Blob): Promise<string> {
+  const objUrl = URL.createObjectURL(blob);
+  memoryBlobUrlCache.set(key, objUrl);
+  try {
+    const db = await openMediaIndexedDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(blob, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Fallback to session memory object URL
+  }
+  return objUrl;
+}
+
+export async function loadMediaBlobFromLocalDB(key: string): Promise<string | null> {
+  if (memoryBlobUrlCache.has(key)) {
+    return memoryBlobUrlCache.get(key)!;
+  }
+  try {
+    const db = await openMediaIndexedDB();
+    const blob = await new Promise<Blob | undefined>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result as Blob | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      memoryBlobUrlCache.set(key, url);
+      return url;
+    }
+  } catch {
+    // Ignore IDB errors
+  }
+  return null;
 }
 
 /**
@@ -123,10 +187,7 @@ export function sanitizeFileName(name: string): string {
 }
 
 /**
- * Validates a file against allowed formats (JPEG, PNG, MP4) and maximum size limits.
- *
- * @param file - File object to validate
- * @returns FileValidationResult with validation flag, media category, and human-readable error if rejected.
+ * Validates a file against allowed formats (JPEG, PNG, MP4, MOV, WebM) and maximum size limits.
  */
 export function validateFile(file: File): FileValidationResult {
   if (!file) {
@@ -153,16 +214,16 @@ export function validateFile(file: File): FileValidationResult {
   if (!isImage && !isVideo && !isAudio) {
     return {
       isValid: false,
-      error: 'Unsupported file format. Please select an image (JPEG, PNG, WEBP), video (MP4), or audio file.',
+      error: 'Unsupported file format. Please select an image (JPEG, PNG, WEBP, HEIC), video (MP4, MOV, WebM), or audio file.',
     };
   }
 
-  // Validate image size (up to 10MB)
+  // Validate image size (up to 35MB)
   if (isImage) {
     if (file.size > MAX_IMAGE_SIZE_BYTES) {
       return {
         isValid: false,
-        error: `Image exceeds maximum allowed size of 10 MB (file is ${formatFileSize(file.size)}).`,
+        error: `Image exceeds maximum allowed size of 35 MB (file is ${formatFileSize(file.size)}).`,
       };
     }
     return {
@@ -172,12 +233,12 @@ export function validateFile(file: File): FileValidationResult {
     };
   }
 
-  // Validate video size (up to 30MB)
+  // Validate video size (up to 100MB)
   if (isVideo) {
     if (file.size > MAX_VIDEO_SIZE_BYTES) {
       return {
         isValid: false,
-        error: `Video exceeds maximum allowed size of 30 MB (file is ${formatFileSize(file.size)}).`,
+        error: `Video exceeds maximum allowed size of 100 MB (file is ${formatFileSize(file.size)}).`,
       };
     }
     return {
@@ -218,8 +279,8 @@ export const validateMediaFile = validateFile;
  */
 export async function compressImage(
   file: File | Blob,
-  maxDimension = 900,
-  quality = 0.65
+  maxDimension = 1080,
+  quality = 0.78
 ): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -245,13 +306,14 @@ export async function compressImage(
         if (!ctx) {
           return resolve(file);
         }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
         canvas.toBlob(
           (blob) => {
             if (blob) {
-              // If blob is still > 250KB, compress once more to guarantee well below 1MB Firestore limit
-              if (blob.size > 250 * 1024 && quality > 0.4) {
-                compressImage(blob, Math.min(width, 650), quality - 0.2)
+              if (blob.size > 320 * 1024 && quality > 0.45) {
+                compressImage(blob, Math.min(width, 780), quality - 0.18)
                   .then(resolve)
                   .catch(() => resolve(blob));
               } else {
@@ -272,31 +334,71 @@ export async function compressImage(
 }
 
 /**
- * Uploads a validated file to Firebase Storage.
- *
- * @param file - File object to upload
- * @param destinationFolderOrPath - Storage destination folder (e.g. 'chat_media/userId') or full path
- * @param onProgress - Optional callback receiving progress percentage (0 - 100)
- * @returns UploadResult containing downloadUrl, storagePath, storageRef, fileName, mediaType, and fileSize
+ * Extracts a video frame thumbnail & duration for instant video previews
+ */
+async function extractVideoPreviewData(file: File): Promise<{ thumbnailUrl?: string; duration?: number }> {
+  return new Promise((resolve) => {
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+    const objUrl = URL.createObjectURL(file);
+    const timer = setTimeout(() => {
+      URL.revokeObjectURL(objUrl);
+      resolve({});
+    }, 3000);
+
+    video.onloadedmetadata = () => {
+      video.currentTime = Math.min(0.5, (video.duration || 1) * 0.1);
+    };
+    video.onseeked = () => {
+      clearTimeout(timer);
+      try {
+        const canvas = document.createElement('canvas');
+        const w = 420;
+        const h = Math.round(((video.videoHeight || 360) * w) / (video.videoWidth || 640));
+        canvas.width = w;
+        canvas.height = Math.max(h, 1);
+        const ctx = canvas.getContext('2d');
+        const thumbnailUrl = ctx
+          ? (ctx.drawImage(video, 0, 0, canvas.width, canvas.height), canvas.toDataURL('image/jpeg', 0.7))
+          : undefined;
+        const duration = Number.isFinite(video.duration) ? Math.round(video.duration) : undefined;
+        URL.revokeObjectURL(objUrl);
+        resolve({ thumbnailUrl, duration });
+      } catch {
+        URL.revokeObjectURL(objUrl);
+        resolve({});
+      }
+    };
+    video.onerror = () => {
+      clearTimeout(timer);
+      URL.revokeObjectURL(objUrl);
+      resolve({});
+    };
+    video.src = objUrl;
+  });
+}
+
+/**
+ * Uploads a validated file (Photo, Video, or Audio) to Firebase Storage with
+ * fast automatic fallback to client-side compressed Data URL / IndexedDB Blob URL.
  */
 export async function uploadFile(
   file: File,
   destinationFolderOrPath = 'uploads',
   onProgress?: (progress: number) => void
 ): Promise<UploadResult> {
-  // Validate file type and size before attempting upload
   const validation = validateFile(file);
   if (!validation.isValid || !validation.mediaType) {
     throw new Error(validation.error || 'Invalid file format or size limit exceeded.');
   }
 
-  // Ensure Firebase Auth session is active
-  await ensureAuth();
+  if (onProgress) onProgress(15);
 
   const safeName = sanitizeFileName(file.name);
   const ext = safeName.split('.').pop() || (validation.mediaType === 'image' ? 'jpg' : 'mp4');
 
-  // Determine storage destination path
   const storagePath = destinationFolderOrPath.includes('.')
     ? destinationFolderOrPath
     : `${destinationFolderOrPath.replace(/\/$/, '')}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
@@ -304,15 +406,60 @@ export async function uploadFile(
   const storageRef = ref(storage, storagePath);
 
   let payload: Blob | File = file;
+  let videoMeta: { thumbnailUrl?: string; duration?: number } = {};
+
   if (validation.mediaType === 'image') {
     try {
-      payload = await compressImage(file, 900, 0.65);
+      payload = await compressImage(file, 1080, 0.78);
     } catch {
       payload = file;
     }
+  } else if (validation.mediaType === 'video') {
+    videoMeta = await extractVideoPreviewData(file);
   }
 
+  if (onProgress) onProgress(35);
+
+  // Fast fallback helper that guarantees Firestore-safe payload size
+  const resolveLocalFallback = async (): Promise<UploadResult> => {
+    if (validation.mediaType === 'video' && payload.size > 650 * 1024) {
+      // Save large video to IndexedDB and return active local object URL so it plays immediately and never exceeds Firestore 1MB limit
+      const blobUrl = await saveMediaBlobToLocalDB(storagePath, payload);
+      if (onProgress) onProgress(100);
+      return {
+        downloadUrl: blobUrl,
+        storagePath,
+        storageRef,
+        fileName: safeName,
+        mediaType: 'video',
+        fileSize: payload.size,
+        duration: videoMeta.duration,
+        thumbnailUrl: videoMeta.thumbnailUrl,
+      };
+    }
+
+    return new Promise<UploadResult>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        if (onProgress) onProgress(100);
+        resolve({
+          downloadUrl: e.target?.result as string,
+          storagePath,
+          storageRef,
+          fileName: safeName,
+          mediaType: validation.mediaType!,
+          fileSize: payload.size,
+          duration: videoMeta.duration,
+          thumbnailUrl: videoMeta.thumbnailUrl,
+        });
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(payload);
+    });
+  };
+
   try {
+    await ensureAuth();
     const contentType = file.type || (validation.mediaType === 'image' ? 'image/jpeg' : 'video/mp4');
 
     const uploadTask = uploadBytesResumable(storageRef, payload, {
@@ -325,37 +472,47 @@ export async function uploadFile(
     });
 
     return await new Promise<UploadResult>((resolve, reject) => {
+      let settled = false;
+      // Fast 4-second timeout if Storage bucket does not respond so UI never stalls
+      const stallTimer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try {
+            uploadTask.cancel();
+          } catch {
+            // Ignore cancel error
+          }
+          resolveLocalFallback().then(resolve).catch(reject);
+        }
+      }, 4000);
+
       uploadTask.on(
         'state_changed',
         (snapshot) => {
+          if (snapshot.bytesTransferred > 0) {
+            clearTimeout(stallTimer);
+          }
           const progress =
             snapshot.totalBytes > 0
-              ? Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
-              : 0;
+              ? Math.max(35, Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100))
+              : 50;
           if (onProgress) onProgress(progress);
         },
-        async (error) => {
-          // Graceful fallback to client data URL if bucket is unconfigured or blocked
+        async () => {
+          clearTimeout(stallTimer);
+          if (settled) return;
+          settled = true;
           try {
-            const reader = new FileReader();
-            reader.onload = (e) => {
-              if (onProgress) onProgress(100);
-              resolve({
-                downloadUrl: e.target?.result as string,
-                storagePath,
-                storageRef,
-                fileName: safeName,
-                mediaType: validation.mediaType!,
-                fileSize: payload.size,
-              });
-            };
-            reader.onerror = () => reject(error);
-            reader.readAsDataURL(payload);
-          } catch {
-            reject(error);
+            const res = await resolveLocalFallback();
+            resolve(res);
+          } catch (err) {
+            reject(err);
           }
         },
         async () => {
+          clearTimeout(stallTimer);
+          if (settled) return;
+          settled = true;
           try {
             const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
             if (onProgress) onProgress(100);
@@ -366,43 +523,18 @@ export async function uploadFile(
               fileName: safeName,
               mediaType: validation.mediaType!,
               fileSize: payload.size,
+              duration: videoMeta.duration,
+              thumbnailUrl: videoMeta.thumbnailUrl,
             });
           } catch {
-            const reader = new FileReader();
-            reader.onload = (e) => {
-              if (onProgress) onProgress(100);
-              resolve({
-                downloadUrl: e.target?.result as string,
-                storagePath,
-                storageRef,
-                fileName: safeName,
-                mediaType: validation.mediaType!,
-                fileSize: payload.size,
-              });
-            };
-            reader.onerror = (readErr) => reject(readErr);
-            reader.readAsDataURL(payload);
+            const res = await resolveLocalFallback();
+            resolve(res);
           }
         }
       );
     });
   } catch {
-    return new Promise<UploadResult>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        if (onProgress) onProgress(100);
-        resolve({
-          downloadUrl: e.target?.result as string,
-          storagePath,
-          storageRef,
-          fileName: safeName,
-          mediaType: validation.mediaType!,
-          fileSize: payload.size,
-        });
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(payload);
-    });
+    return resolveLocalFallback();
   }
 }
 

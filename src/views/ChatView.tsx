@@ -80,7 +80,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onOpenAuth,
   onNavigate,
 }) => {
-  const { currentUser, isAdmin } = useAuth();
+  const { currentUser, isAdmin, isMember } = useAuth();
   const [inputText, setInputText] = useState('');
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -142,6 +142,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [selectedMemberForDetails, setSelectedMemberForDetails] = useState<MemberProfile | null>(null);
 
   const handleMemberClick = (memberProfile: MemberProfile | undefined, msg: ChatMessage) => {
+    if (!currentUser || !isMember) {
+      onOpenAuth();
+      return;
+    }
     if (memberProfile) {
       setSelectedMemberForDetails(memberProfile);
     } else {
@@ -190,7 +194,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   // Voice Note Recording State
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
 
-  // Direct URL Input State
+  // Direct URL Input & Attachment Menu State
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [showMediaUrlInput, setShowMediaUrlInput] = useState(false);
   const [directUrlValue, setDirectUrlValue] = useState('');
 
@@ -213,6 +218,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [visibleMessages]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraPhotoInputRef = useRef<HTMLInputElement>(null);
+  const cameraVideoInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll to bottom on new messages
@@ -443,12 +450,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   return (
     <div className="flex flex-col h-[calc(100vh-140px)] md:h-[calc(100vh-120px)] max-h-[840px] bg-slate-50/70 rounded-2xl border border-slate-200 shadow-sm overflow-hidden animate-in fade-in">
-      {/* Hidden File Input for Image & Video Attachment */}
+      {/* Hidden File Inputs for Gallery Image & Video, Camera Photo, and Camera Video */}
       <input
         type="file"
         ref={fileInputRef}
         onChange={handleFileChange}
         accept="image/*,video/*"
+        className="hidden"
+      />
+      <input
+        type="file"
+        ref={cameraPhotoInputRef}
+        onChange={handleFileChange}
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+      />
+      <input
+        type="file"
+        ref={cameraVideoInputRef}
+        onChange={handleFileChange}
+        accept="video/*"
+        capture="environment"
         className="hidden"
       />
 
@@ -836,8 +859,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {/* Selected Media Staging & Upload Progress Banner */}
       {(mediaPreviewUrl || isUploadingMedia) && (
-        <div className="bg-amber-50/95 px-4 py-2.5 border-t border-amber-200 flex items-center justify-between text-xs animate-in slide-in-from-bottom-2">
-          <div className="flex items-center gap-3">
+        <div className="bg-amber-50/95 px-3 py-2.5 border-t border-amber-200 flex items-center justify-between gap-2 text-xs animate-in slide-in-from-bottom-2">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {mediaType === 'image' ? (
               <div
                 onClick={() =>
@@ -881,12 +904,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
 
-            <div className="text-amber-950 space-y-1">
-              <div className="font-bold flex items-center gap-1.5">
+            <div className="text-amber-950 space-y-1 min-w-0 flex-1">
+              <div className="font-bold flex items-center gap-1.5 flex-wrap">
                 {mediaType === 'image' ? (
-                  <ImageIcon className="w-3.5 h-3.5 text-red-600" />
+                  <ImageIcon className="w-3.5 h-3.5 text-red-600 shrink-0" />
                 ) : (
-                  <Film className="w-3.5 h-3.5 text-red-600" />
+                  <Film className="w-3.5 h-3.5 text-red-600 shrink-0" />
                 )}
                 <span>{mediaType === 'image' ? 'Photo Attached' : 'Video Attached'}</span>
                 {isUploadingMedia && (
@@ -904,27 +927,42 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
               {/* Progress bar */}
               {isUploadingMedia ? (
-                <div className="w-44 sm:w-56 bg-amber-200/80 rounded-full h-1.5 overflow-hidden">
+                <div className="w-full max-w-48 bg-amber-200/80 rounded-full h-1.5 overflow-hidden">
                   <div
                     className="bg-red-600 h-full transition-all duration-200"
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-600 truncate max-w-xs sm:max-w-md">
+                <p className="text-[11px] text-slate-600 truncate">
                   {mediaFileName} {mediaFileSizeFormatted && `(${mediaFileSizeFormatted})`}
                 </p>
               )}
             </div>
           </div>
 
-          <button
-            onClick={cancelMediaAttachment}
-            className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-100 rounded-lg transition"
-            title="Remove attachment"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isUploadingMedia && mediaUrl && (
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={(e) => handleSend(e as unknown as React.FormEvent)}
+                className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-xs flex items-center gap-1 transition active:scale-95 disabled:opacity-50"
+                title="Send attached media now"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Send</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={cancelMediaAttachment}
+              className="p-1.5 text-slate-500 hover:text-red-700 hover:bg-red-100 rounded-lg transition"
+              title="Remove attachment"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -954,7 +992,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {/* Message Input Box & Actions */}
-      {/* Message Input Box & Actions */}
       {currentUser ? (
         isRecordingVoice ? (
           <VoiceRecorderBar
@@ -963,97 +1000,180 @@ export const ChatView: React.FC<ChatViewProps> = ({
             isUploading={isUploadingMedia}
           />
         ) : (
-          <form
-            onSubmit={handleSend}
-            className="p-2.5 sm:p-3 bg-white border-t border-slate-200 flex items-center gap-1.5 sm:gap-2"
-          >
-            {/* File Attachment Trigger: JPEG, PNG, MP4 */}
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isUploadingMedia}
-              className="p-2 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-50 transition active:scale-95 disabled:opacity-40"
-              title={`Attach Photo (JPEG, PNG up to ${MAX_IMAGE_SIZE_BYTES / (1024 * 1024)}MB) or Video (MP4 up to ${MAX_VIDEO_SIZE_BYTES / (1024 * 1024)}MB)`}
-            >
-              <Camera className="w-5 h-5" />
-            </button>
+          <div className="relative bg-white border-t border-slate-200">
+            {/* Popup Attachment Menu inside the Paperclip Button */}
+            {showAttachMenu && (
+              <div className="px-3 py-2.5 bg-slate-50 border-b border-slate-200 animate-in slide-in-from-bottom-2">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                    <Paperclip className="w-3.5 h-3.5 text-red-600" />
+                    <span>Attach Photo or Video</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAttachMenu(false)}
+                    className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
 
-            {/* Voice Message Recording Button */}
-            <button
-              type="button"
-              onClick={() => setIsRecordingVoice(true)}
-              disabled={isUploadingMedia || isSending}
-              className="p-2 rounded-xl text-red-600 hover:text-red-700 hover:bg-red-50 transition active:scale-95 disabled:opacity-40"
-              title="Record voice note (MediaRecorder)"
-            >
-              <Mic className="w-5 h-5" />
-            </button>
+                <div className="grid grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      fileInputRef.current?.click();
+                    }}
+                    disabled={isUploadingMedia}
+                    className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-white hover:bg-red-50 border border-slate-200 hover:border-red-300 text-slate-700 hover:text-red-700 transition active:scale-95 shadow-2xs"
+                  >
+                    <div className="w-8 h-8 rounded-full bg-red-100 text-red-600 flex items-center justify-center">
+                      <ImageIcon className="w-4 h-4" />
+                    </div>
+                    <span className="text-[10px] font-bold">Gallery</span>
+                  </button>
 
-            {/* Web URL Attachment Trigger */}
-            <button
-              type="button"
-              onClick={() => setShowMediaUrlInput(!showMediaUrlInput)}
-              disabled={isUploadingMedia}
-              className="p-2 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-50 transition active:scale-95 disabled:opacity-40"
-              title="Attach direct Web Media URL"
-            >
-              <Paperclip className="w-5 h-5" />
-            </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      cameraPhotoInputRef.current?.click();
+                    }}
+                    disabled={isUploadingMedia}
+                    className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 transition active:scale-95 shadow-2xs"
+                  >
+                    <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center">
+                      <Camera className="w-4 h-4" />
+                    </div>
+                    <span className="text-[10px] font-bold">Camera</span>
+                  </button>
 
-            {/* Share Mandali Decision Poll Result */}
-            {polls && polls.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowSharePollModal(true)}
-                disabled={isUploadingMedia || isSending}
-                className="p-2 rounded-xl text-amber-700 hover:text-amber-800 hover:bg-amber-50 transition active:scale-95 disabled:opacity-40"
-                title="Share Poll Decision Results to Chat"
-              >
-                <Vote className="w-5 h-5" />
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      cameraVideoInputRef.current?.click();
+                    }}
+                    disabled={isUploadingMedia}
+                    className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-white hover:bg-purple-50 border border-slate-200 hover:border-purple-300 text-slate-700 hover:text-purple-700 transition active:scale-95 shadow-2xs"
+                  >
+                    <div className="w-8 h-8 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center">
+                      <VideoIcon className="w-4 h-4" />
+                    </div>
+                    <span className="text-[10px] font-bold">Video</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setShowMediaUrlInput(!showMediaUrlInput);
+                    }}
+                    disabled={isUploadingMedia}
+                    className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-700 transition active:scale-95 shadow-2xs"
+                  >
+                    <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center">
+                      <Paperclip className="w-4 h-4" />
+                    </div>
+                    <span className="text-[10px] font-bold">Web Link</span>
+                  </button>
+                </div>
+              </div>
             )}
 
-            {/* Emoji Toggle */}
-            <button
-              type="button"
-              onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-              className="p-2 rounded-xl text-slate-500 hover:text-amber-600 hover:bg-slate-100 transition hidden sm:inline-flex"
-              title="Emojis"
+            <form
+              onSubmit={handleSend}
+              className="p-2 sm:p-2.5 flex items-center gap-1.5 sm:gap-2"
             >
-              <Smile className="w-5 h-5" />
-            </button>
+              {/* Voice Message Recording Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAttachMenu(false);
+                  setIsRecordingVoice(true);
+                }}
+                disabled={isUploadingMedia || isSending}
+                className="p-2 rounded-xl text-red-600 hover:text-red-700 hover:bg-red-50 transition active:scale-95 disabled:opacity-40 shrink-0"
+                title="Record voice note"
+              >
+                <Mic className="w-5 h-5" />
+              </button>
 
-            <input
-              type="text"
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              placeholder={
-                mediaPreviewUrl
-                  ? 'Add a caption for this photo/video (optional)...'
-                  : 'Type a message or tap 🎤 to record voice note...'
-              }
-              enterKeyHint="send"
-              autoComplete="off"
-              className="flex-1 text-xs sm:text-sm p-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-red-500 focus:border-red-500 bg-white text-slate-900 placeholder:text-slate-400 font-medium"
-            />
+              {/* Paperclip Attachment Menu Trigger (Contains Gallery, Camera Photo, Video, Web Link) */}
+              <button
+                type="button"
+                onClick={() => setShowAttachMenu(!showAttachMenu)}
+                disabled={isUploadingMedia}
+                className={`p-2 rounded-xl transition active:scale-95 disabled:opacity-40 shrink-0 ${
+                  showAttachMenu
+                    ? 'bg-red-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-red-600 hover:bg-red-50'
+                }`}
+                title="Attach Photo, Video, Camera or Link"
+              >
+                <Paperclip className="w-5 h-5" />
+              </button>
 
-            <button
-              type="submit"
-              disabled={
-                isSending ||
-                isUploadingMedia ||
-                (!inputText.trim() && !mediaUrl)
-              }
-              className="p-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white disabled:opacity-40 transition active:scale-95 shadow-xs flex items-center justify-center shrink-0 min-w-10"
-              title="Send"
-            >
-              {isSending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Send className="w-4 h-4" />
+              {/* Share Mandali Decision Poll Result */}
+              {polls && polls.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAttachMenu(false);
+                    setShowSharePollModal(true);
+                  }}
+                  disabled={isUploadingMedia || isSending}
+                  className="p-2 rounded-xl text-amber-700 hover:text-amber-800 hover:bg-amber-50 transition active:scale-95 disabled:opacity-40 shrink-0 hidden xs:inline-flex"
+                  title="Share Poll Decision Results to Chat"
+                >
+                  <Vote className="w-5 h-5" />
+                </button>
               )}
-            </button>
-          </form>
+
+              {/* Emoji Toggle */}
+              <button
+                type="button"
+                onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                className="p-2 rounded-xl text-slate-500 hover:text-amber-600 hover:bg-slate-100 transition hidden sm:inline-flex shrink-0"
+                title="Emojis"
+              >
+                <Smile className="w-5 h-5" />
+              </button>
+
+              <input
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onFocus={() => setShowAttachMenu(false)}
+                placeholder={
+                  mediaPreviewUrl
+                    ? 'Add a caption (optional)...'
+                    : 'Type a message...'
+                }
+                enterKeyHint="send"
+                autoComplete="off"
+                className="flex-1 min-w-0 text-xs sm:text-sm py-2 px-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-red-500 focus:border-red-500 bg-white text-slate-900 placeholder:text-slate-400 font-medium"
+              />
+
+              <button
+                type="submit"
+                disabled={
+                  isSending ||
+                  isUploadingMedia ||
+                  (!inputText.trim() && !mediaUrl)
+                }
+                className="p-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white disabled:opacity-40 transition active:scale-95 shadow-xs flex items-center justify-center shrink-0 min-w-10"
+                title="Send Message"
+              >
+                {isSending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
+              </button>
+            </form>
+          </div>
         )
       ) : (
         <div className="p-3.5 bg-amber-50/80 border-t border-amber-200 flex items-center justify-between text-xs">
